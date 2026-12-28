@@ -2,13 +2,16 @@
 """Turn a disc scan into printable disc art: solid colours redrawn as clean shapes, and cleaned-up photos.
 
     tools/make-disc.py start GAME [SCAN]    find the disc, list its colours, write a recipe
+    tools/make-disc.py start GAME PICTURE --square
+                                            the same from a square picture that isn't a disc, like
+                                            an album cover or your own photo. It fills the disc.
     tools/make-disc.py pick GAME X Y        show the colour of the scan at a spot
     tools/make-disc.py build GAME           build the art from the recipe and check it
     tools/make-disc.py zoom GAME X Y SIZE   close-up of a SIZE mm square, X Y is its top left corner
     tools/make-disc.py finish GAME          build, then save the SVG in output/GAME/.
                                             Refuses while there are CHECK lines.
 
-GAME is the folder name, like my-game. For one disc of a set use my-game-disc-1.
+GAME is the folder name, like my-game or my-album. For one disc of a set use my-game-disc-1.
 SCAN defaults to work/GAME/scan.*. Until "finish", everything stays in work/GAME/:
 
     grid.png      the straightened scan with a ruler in mm
@@ -18,9 +21,12 @@ SCAN defaults to work/GAME/scan.*. Until "finish", everything stays in work/GAME
 
 Recipe, all positions in mm from the top left of the 120 x 120 mm disc:
 
-    port        true if the game never had an official Dreamcast release, so this is a fan-made
-                port. false if it did. This picks the note printed at the bottom.
-    copyright   like "©1999 SEGA". Use the year and company printed on the disc.
+    system      what the disc is for, like "Dreamcast", "PlayStation", "Music CD" or "DVD". Dreamcast
+                discs get the Dreamcast and SEGA logos in the footer, others only text.
+    release     "official" if this was sold on that system or as that type of disc. "port" if it only
+                runs there because fans ported it. "own" for the user's own disc, like a mix or home
+                video. This picks the note printed at the bottom. "own" has no note.
+    copyright   like "©1999 SEGA". Use the year and company printed on the disc. May be empty for "own".
     rotate      degrees to turn the scan clockwise (negative: counter-clockwise) to level it
     background  colour that fills the disc wherever there is no art
     inks        the solid colours of the art. "scan" lists every shade in the scan that belongs to
@@ -64,10 +70,13 @@ Recipe, all positions in mm from the top left of the 120 x 120 mm disc:
     hub         {"r": 23, "fill": "#rrggbb"} fills the centre with one colour, or null. Only for discs
                 with one plain colour or nothing printed there. Otherwise heal the plastic ring.
     rings       outlines around the disc: [{"r": 55, "w": 0.5, "colour": "#rrggbb"}]
-    cd_logo     {"x": centre, "y": centre, "w": width, "colour": "#rrggbb"}, or null
-    footer      Dreamcast logo, copyright, SEGA logo and note, centred. "y" is its top edge, "size"
-                scales it, "plate" is a colour to put behind it or null. Always printed.
-    extra       your own SVG elements, in mm, drawn on top of the art
+    cd_logo     {"x": centre, "y": centre, "w": width, "colour": "#rrggbb"}, or null.
+                Only for CDs, never on a DVD or Blu-ray.
+    footer      Dreamcast logo, copyright, SEGA logo and note, centred. Other systems: only the
+                copyright and note. "y" is its top edge, "size" scales it, "plate" is a colour to put
+                behind it or null. Always printed, unless there is nothing to print.
+    extra       your own SVG elements, in mm, drawn on top of the art. Also for small text that should
+                stay, like a track list: <text x="60" y="80" font-size="2.2" font-family="Lato">
     descreen    0 to 4, smooths away print dots before tracing
     specks      smallest detail to keep, in square mm
     disc, edge  where the disc is in the scan: [x, y, radius] in scan pixels, and the radius in mm
@@ -112,8 +121,7 @@ SAFE, HOLE = 56.0, 7.5  # radius in mm
 PRINTED = 58.2          # usual radius of the printing on a disc
 PLASTIC, HUB = 10.2, 23.5  # nothing is printed inside the first, the second is see-through
 MARK = 'data-tool="make-disc"'
-NOTES = {True: ["Unofficial fan-made port for Dreamcast", "Not produced or licensed by SEGA. Not for resale."],
-         False: ["Personal backup copy. Not for resale."]}
+RELEASES = ("official", "port", "own")
 
 sys.dont_write_bytecode = True
 spec = importlib.util.spec_from_file_location("make_sheet", ROOT / "make-sheet.py")
@@ -765,8 +773,9 @@ def photo(a, s, r, area, hole, edge, work):
     inside = rad < edge
     v = regrow(v, hole & inside & ndi.binary_dilation(area, iterations=4), area & inside & ~hole)
     v = np.where(inside[..., None], v, spread(v, inside))
-    low, high = np.percentile(v[plain if plain.any() else area].max(1), [.5, 99.5])
-    v = (v - low) * 255 / max(high - low, 110)
+    if not r.get("picture"):     # scans are dull, but a digital picture already has the right colours
+        low, high = np.percentile(v[plain if plain.any() else area].max(1), [.5, 99.5])
+        v = (v - low) * 255 / max(high - low, 110)
     big = np.stack([np.array(Image.fromarray(v[..., c]).resize((N, N), Image.LANCZOS)) for c in range(3)], -1)
     big += 1.1 * (big - ndi.gaussian_filter(big, (1.1 * k, 1.1 * k, 0)))
     big = big.clip(0, 255).round().astype(np.uint8)
@@ -877,8 +886,22 @@ def lettering(t):
     return out + f'<text {common} fill="{t["colour"]}">{text}</text>'
 
 
-def footer(f, copyright, notice, background):
+def on_dreamcast(r):
+    return "dreamcast" in str(r["system"]).lower()
+
+
+def notes(r):
+    """The lines under the copyright."""
+    if r["release"] == "port":
+        return [f"Unofficial fan-made port for {r['system']}",
+                f"Not {'produced or licensed by SEGA' if on_dreamcast(r) else 'an official product'}. Not for resale."]
+    return {"official": ["Personal backup copy. Not for resale."], "own": []}.get(r["release"], ["?"])
+
+
+def footer(r, background):
     """Returns the SVG and its bounding box in mm."""
+    f, copyright, notice = r["footer"], r["copyright"], notes(r)
+    logos = on_dreamcast(r) and r["release"] != "own"
     c, z = f["colour"], f.get("size", 1)
     y0 = f["y"] * MM
     plate = f.get("plate")
@@ -888,17 +911,23 @@ def footer(f, copyright, notice, background):
         t = t.replace("&", "&amp;").replace("<", "&lt;")
         o.append(f'<text x="{MID}" y="{y0 + y * z:.1f}" text-anchor="middle" font-family="Nimbus Sans Narrow" '
                  f'font-size="{size * z:.1f}" fill="{c}">{t}</text>')
-    left = MID - 430 * z
-    o.append(logo("dreamcast-swirl", left, y0, 192 * z, c))
-    o.append(logo("dreamcast-word", left + 240 * z, y0 + 33 * z, 620 * z, c))
-    text(225, 46, copyright)
-    o.append(logo("sega", MID - 141 * z, y0 + 257 * z, 282 * z, c, plate or background))
-    y = 354
+    if logos:
+        left = MID - 430 * z
+        o.append(logo("dreamcast-swirl", left, y0, 192 * z, c))
+        o.append(logo("dreamcast-word", left + 240 * z, y0 + 33 * z, 620 * z, c))
+        text(225, 46, copyright)
+        o.append(logo("sega", MID - 141 * z, y0 + 257 * z, 282 * z, c, plate or background))
+        y, half = 354, 430
+    else:
+        y, half = 0, len(copyright) * 9.7
+        if copyright:
+            y = 40
+            text(y, 46, copyright)
     for t in notice:
         y += 42
         text(y, 36, t)
     h = (y + 10) * z
-    wide = max([430] + [len(t) * 7.6 for t in notice]) * z
+    wide = max([half] + [len(t) * 7.6 for t in notice]) * z
     box = [(MID - wide) / MM, f["y"], (MID + wide) / MM, f["y"] + h / MM]
     if plate:
         p = 26 * z
@@ -1032,18 +1061,22 @@ def build(game):
         x0, y0, x1, y1 = t["box"]
         if max(math.hypot(x - 60, y - 60) for x in (x0, x1) for y in (y0, y1)) > SAFE:
             fix.append(f"The lettering {t['text']!r} goes outside the safe zone (green circle).")
-    if not isinstance(r["port"], bool):
-        fix.append("Find out if the game had an official Dreamcast release, then set port to true or false.")
-    if not r["copyright"]:
+    if not r["system"]:
+        fix.append("Set system to what the disc is for, like Dreamcast, PlayStation, Music CD or DVD.")
+    if r["release"] not in RELEASES:
+        fix.append("Find out if this had an official release on that system, then set release to official, port or own.")
+    if not r["copyright"] and r["release"] != "own":
         fix.append("Fill in the copyright line.")
+    if c and re.search(r"dvd|blu-?ray", str(r["system"]), re.I):
+        fix.append("This isn't a CD, so it can't have the CD logo. Set cd_logo to null.")
     f = r["footer"]
-    svg, box = footer(f, r["copyright"], NOTES.get(r["port"], ["?"]), bg)
-    if not f.get("plate"):      # the SEGA logo is filled with the colour behind it
-        x0, y0, x1, y1 = (max(0, int(v * MM)) for v in box)
-        svg, box = footer(f, r["copyright"], NOTES.get(r["port"], ["?"]),
-                          hexa(np.median(under[y0:y1, x0:x1].reshape(-1, 3), 0)))
-    o.append(svg)
-    place("footer", box, f["colour"], f.get("plate"))
+    if r["copyright"] or notes(r):
+        svg, box = footer(r, bg)
+        if not f.get("plate"):      # the SEGA logo is filled with the colour behind it
+            x0, y0, x1, y1 = (max(0, int(v * MM)) for v in box)
+            svg, box = footer(r, hexa(np.median(under[y0:y1, x0:x1].reshape(-1, 3), 0)))
+        o.append(svg)
+        place("footer", box, f["colour"], f.get("plate"))
 
     write_svg(work / "disc.svg", o)
     art, _ = sheet.render(work / "disc.svg")
@@ -1052,7 +1085,7 @@ def build(game):
     black = (art.max(2) < 60)[(rad < 59) & (rad > HOLE + .5)].mean()
     if black > .1:
         fix.append(f"{black:.0%} of the disc is black or nearly black. Print it in a deep but clearly coloured ink "
-                   f"that suits the game, like navy #1d2b6e, wine #6e1230 or forest #0e5a3a. For photos, set lift.")
+                   f"that suits the art, like navy #1d2b6e, wine #6e1230 or forest #0e5a3a. For photos, set lift.")
     if (np.abs(under[(rad > SAFE) & (rad < 59)].astype(float) - rgb(bg)).max(1) > 40).mean() > .01:
         note.append("Art runs past the green circle. Fine for patterns and pictures, not for lettering.")
     print(f"Built work/{game}/disc.svg. Now look at work/{game}/compare.png.")
@@ -1085,7 +1118,10 @@ def load(work):
         sys.exit(f"No recipe yet. Run: tools/make-disc.py start {work.name}")
     except json.JSONDecodeError as e:
         sys.exit(f"recipe.json isn't valid JSON: {e}")
-    missing = [k for k in ("scan", "port", "copyright", "disc", "background", "inks", "art", "footer") if k not in r]
+    if "release" not in r and "port" in r:     # recipes from when this only made Dreamcast discs
+        r["release"] = {True: "port", False: "official"}.get(r["port"])
+        r.setdefault("system", "Dreamcast")
+    missing = [k for k in ("scan", "system", "release", "copyright", "disc", "background", "inks", "art", "footer") if k not in r]
     if missing:
         sys.exit(f"recipe.json is missing: {', '.join(missing)}")
     if any("mode" in x for x in r["art"]):
@@ -1095,7 +1131,7 @@ def load(work):
 
 # ---------------------------------------------------------------- commands
 
-def start(game, scan):
+def start(game, scan, square=False):
     work = ROOT / "work" / game
     work.mkdir(parents=True, exist_ok=True)
     if scan is None:
@@ -1104,9 +1140,17 @@ def start(game, scan):
             sys.exit(f"Put the scan in work/{game}/scan.jpg (or .png), or name it on the command line.")
         scan = found[0]
     im = open_scan(scan)
-    disc = find_disc(im)
+    if square:     # the middle of the picture fills the disc
+        w = min(im.size)
+        x, y = (im.width - w) // 2, (im.height - w) // 2
+        im = im.crop((x, y, x + w, y + w))
+        scan = work / "square.png"
+        im.save(scan, compress_level=1)
+        disc = [w / 2, w / 2, w / 2]
+    else:
+        disc = find_disc(im)
     a, s = straighten(im, disc, 0)
-    tilt = guess_tilt(a)
+    tilt = 0 if square else guess_tilt(a)
     found = colours(a)
     Image.fromarray(a).save(work / "straight.png", compress_level=1)
     grid(a, work / "grid.png")
@@ -1129,12 +1173,13 @@ def start(game, scan):
     except ValueError:
         name = str(Path(scan).resolve())
     recipe = {
-        "scan": name, "port": None, "copyright": "", "disc": disc, "edge": find_edge(a), "rotate": 0, "background": bg,
+        "scan": name, "system": None, "release": None, "copyright": "", "disc": disc, "edge": 60 if square else find_edge(a), "rotate": 0, "background": bg,
         "inks": [{"scan": [c], "print": c} for c, *_ in found],
         "art": [{"circle": [60, 60, 60]}], "small_text": 0.4,
-        "photo": [], "solid": [], "lift": None, "logos": [], "picture": None,
+        "photo": [{"circle": [60, 60, 60]}] if square else [], "solid": [], "lift": None, "logos": [],
+        "picture": name if square else None,
         "swap": [], "heal": [], "cover": [], "lettering": [], "hub": None, "rings": [],
-        "cd_logo": {"x": 24, "y": 66, "w": 17, "colour": light},
+        "cd_logo": None if square else {"x": 24, "y": 66, "w": 17, "colour": light},
         "footer": {"y": 92, "size": 1, "colour": light, "plate": None},
         "extra": "", "descreen": print_dots(a), "specks": 0.05}
     text = json.dumps(recipe, indent=1, ensure_ascii=False)
@@ -1166,7 +1211,7 @@ def zoom(game, x, y, size):
 
 def finish(game):
     work, folder = ROOT / "work" / game, ROOT / "output" / game.split("-disc-")[0]
-    svg = folder / f"{game}-dreamcast-disc.svg"
+    svg = folder / (game + sheet.SUFFIXES[0 if on_dreamcast(load(work)) else 1])
     def state():
         return svg.read_bytes() if svg.exists() else None
     old = state()
@@ -1214,6 +1259,7 @@ def main():
         p.add_argument("game")
         if name == "start":
             p.add_argument("scan", nargs="?", type=Path)
+            p.add_argument("--square", action="store_true", help="the picture is not a disc")
         for k in {"zoom": ("x", "y", "size"), "pick": ("x", "y")}.get(name, ()):
             p.add_argument(k, type=float)
     a = ap.parse_args()
@@ -1224,7 +1270,7 @@ def main():
         work.mkdir(parents=True, exist_ok=True)
     with disc_lock(work):
         if a.cmd == "start":
-            start(a.game, a.scan)
+            start(a.game, a.scan, a.square)
         elif a.cmd == "pick":
             pick(a.game, a.x, a.y)
         elif a.cmd == "build":

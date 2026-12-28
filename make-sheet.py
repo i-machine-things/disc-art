@@ -25,8 +25,8 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parent
-OUTPUT = ROOT / "output"                # the disc art, one folder per game
-SUFFIX = "-dreamcast-disc.svg"
+OUTPUT = ROOT / "output"                # the disc art, one folder per title
+SUFFIXES = ("-dreamcast-disc.svg", "-label.svg")     # Dreamcast discs, and every other type
 
 # Sheet layout, see template/avery-8960-template.pdf
 DPI = 600
@@ -39,7 +39,20 @@ HOLE_OVERSCAN = 5.0                     # radius in mm it is extended to inside 
 
 
 def discs():
-    return {p.name[: -len(SUFFIX)]: p for p in sorted(OUTPUT.glob("*/*" + SUFFIX))}
+    found = {}
+    for p in sorted(OUTPUT.glob("*/*.svg")):
+        if p.name.endswith(SUFFIXES):
+            name = short(p)
+            found[p.stem if name in found else name] = p     # the same title for Dreamcast and something else
+    return found
+
+
+def short(path):
+    """The name of a disc: its file name without the ending."""
+    name = path.name
+    for s in SUFFIXES:
+        name = name.removesuffix(s)
+    return name.removesuffix(".svg")
 
 
 def parts(name):
@@ -56,7 +69,7 @@ def find(name):
     if name.lower().endswith(".svg"):
         path = Path(name)
         if path.is_file():
-            return path.name.removesuffix(SUFFIX).removesuffix(".svg"), path
+            return short(path), path
         sys.exit(f"No such file: {name}")
     if parts(name):
         sys.exit(f"{name} has more than one disc. Pick from: {', '.join(parts(name))}")

@@ -1,25 +1,27 @@
-# dreamcast-art
+# Disc art
 
-Disc art for Dreamcast games and ports, printed on Avery 8960 full-face CD labels.
+Makes disc art and prints it on Avery 8960 full-face CD labels. It works for any 120 mm disc: games for Dreamcast and other systems, music CDs, DVDs, software and your own discs.
 
 | Folder | Notes |
 |---|---|
-| `output` | The disc art, one folder per game. Local only, not in git. |
+| `output` | The disc art, one folder per title. Local only, not in git. |
 | `sheets` | Label sheets made with `make-sheet.py`. Local only, not in git. |
 | [template](template) | Label sheet layout with dimensions. |
 | [docs](docs) | Screenshots for this README. |
 
-The disc art isn't in this repo. Make it with [`make-art.py`](#have-an-agent-make-the-art), or [add your own](#add-a-new-game-by-hand), before you print. These are the discs made so far, as examples:
+The disc art isn't in this repo. Make it with [`make-art.py`](#have-an-agent-make-the-art), or [add your own](#add-a-disc-by-hand), before you print. These are the discs made so far, as examples:
 
-| Game | Notes |
-|---|---|
-| sonic-cd | Art starts at 40 mm, so the hub area stays white. |
-| jet-grind-radio | Original black, plus a `purple` low-black version. |
-| skies-of-arcadia | Two-disc set. No black areas. |
-| mortal-kombat-gold | `dragon` version: the red dragon on solid gold. No black. |
-| cool-boarders-burrrn | Japanese disc: snow-capped title, redrawn in blues on near-white. No black. |
+| Disc | Type | Notes |
+|---|---|---|
+| sonic-cd | Dreamcast | Art starts at 40 mm, so the hub area stays white. |
+| jet-grind-radio | Dreamcast | Original black, plus a `purple` low-black version. |
+| skies-of-arcadia | Dreamcast | Two-disc set. No black areas. |
+| mortal-kombat-gold | Dreamcast | `dragon` version: the red dragon on solid gold. No black. |
+| cool-boarders-burrrn | Dreamcast | Japanese disc: snow-capped title, redrawn in blues on near-white. No black. |
+| 10000-days | Music CD | Tool. The Alex Grey eye mandala, kept as a photo with black lifted to deep indigo, inside an indigo rim. |
+| steal-this-album | Music CD | System of a Down. The marker-written "blank CD-R" label: handwritten title, ruled lines and CD-36, in deep indigo on off-white. |
 
-Each game's art is in `output/GAME/GAME-dreamcast-disc.svg`. The scripts make `output/` if it isn't there. To print, always [make the sheet yourself](#make-a-label-sheet) with `make-sheet.py`.
+Each disc's art is in `output/NAME/`: `NAME-dreamcast-disc.svg` for Dreamcast, `NAME-label.svg` for everything else. The scripts make `output/` if it isn't there. To print, always [make the sheet yourself](#make-a-label-sheet) with `make-sheet.py`.
 
 ## Print and apply a label
 
@@ -76,23 +78,31 @@ Needs Firefox, `python3-numpy` and `python3-pil`. The window also needs `python3
 
 ## Have an agent make the art
 
-Run `./make-art.py`, or open the **New art** tab in the window. Type the name of the game and click **Make art**. You see the art next to the scan while the agent works on it. The finished disc shows up in the **Label sheet** tab.
+Run `./make-art.py`, or open the **New art** tab in the window. Type the name of the game, album or film and click **Make art**. For music, add the artist. You see the art next to the scan while the agent works on it. The finished disc shows up in the **Label sheet** tab.
 
-![The New art tab near the end of a Jet Grind Radio run: the scan next to the agent's art, with each step in the log below](docs/new-art.png)
+![The New art tab after a Steal This Album! run: the scan next to the agent's art, with each step in the log below](docs/new-art.png)
 
-Or skip the window, with the name of the game in quotes:
+*Steal This Album!*, a disc that was designed to look home-made in the first place.
+
+Under **Type**, pick what kind of disc it is or type your own, such as `Sega CD`. Leave it empty and the agent works it out. Games are made for Dreamcast unless you pick another system.
+
+Or skip the window, with the name in quotes:
 
 ```
 ./make-art.py "Crazy Taxi"
 ./make-art.py "Crazy Taxi" "Crazy Taxi 2"     # one after the other
 ./make-art.py "Crazy Taxi" --scan ~/Pictures/crazy-taxi.jpg    # use this scan, a file or a link
+./make-art.py "Tool - 10,000 Days" --type "Music CD"
+./make-art.py "Summer 2026" --type "My own disc" --scan ~/Pictures/beach.jpg
 ```
 
-An AI agent (Opus 5.5 on high effort) finds a scan, remakes the art and makes the disc SVG in `output/GAME/`. You see each step as it happens. Click **Stop** or press Ctrl+C to stop it.
+An AI agent (Opus 5.5 on high effort) finds a scan, remakes the art and makes the disc SVG in `output/NAME/`. You see each step as it happens. Click **Stop** or press Ctrl+C to stop it.
 
 It doesn't make label sheets. When you're happy with the art, [make the sheet](#make-a-label-sheet) with `make-sheet.py`.
 
 If it can't find a usable scan, it stops and asks you to find one. To give it a scan, drop the picture on the **New art** tab, or type its path or a link in the **Scan** field. Without the window, add `--scan`.
+
+The picture doesn't have to be a disc. From a square one, like an album cover or your own photo, the agent makes art that fills the whole disc. If it isn't square, the middle is used.
 
 It redraws the art in solid colours. Clear, detailed pictures, like painted art or 3D characters, can be kept as photos, like the Sonic CD panels.
 
@@ -102,28 +112,34 @@ It runs without asking for approval, but it can only use the art tools, search t
 
 Its instructions are in [.claude/agents/disc-artist.md](.claude/agents/disc-artist.md). Its working files and logs are in `work/`, which git ignores. Each job starts with an empty `work/`: the files of the job before go to the Trash. The logs stay. If they can't go to the Trash, the job doesn't start, and nothing is deleted. Only one agent can run at a time.
 
-It checks whether the game had an official Dreamcast release, and the note at the bottom of the disc follows from that:
+It checks whether the title was officially released on that type of disc, and the note at the bottom follows from that:
 
 - Official release: "Personal backup copy. Not for resale."
-- Fan-made port: "Unofficial fan-made port for Dreamcast. Not produced or licensed by SEGA. Not for resale."
+- Fan-made port to Dreamcast: "Unofficial fan-made port for Dreamcast. Not produced or licensed by SEGA. Not for resale."
+- Fan-made port to another system: "Unofficial fan-made port for SYSTEM. Not an official product. Not for resale."
+- Your own disc: no note.
+
+Dreamcast discs also get fresh Dreamcast and SEGA logos. Other discs get only the copyright line and the note.
+
+Scans come from the Internet Archive. For music, the agent also looks in the Cover Art Archive, through MusicBrainz.
 
 The agent uses two tools that also work by hand: `tools/find-scan.py` and `tools/make-disc.py`. Run either with `--help`. They need `python3-scipy` and `python3-contourpy` as well as the packages above.
 
-## Add a new game by hand
+## Add a disc by hand
 
-1. Make a folder named after the game in `output/`, such as `output/crazy-taxi/`.
+1. Make a folder named after the disc in `output/`, such as `output/crazy-taxi/`.
 2. Draw the art as a 120 mm square SVG. Sizes are in `template/avery-8960-template.svg`.
    - Run the background to the full 120 mm and in to the 15 mm hole. The script adds the overscan.
    - Keep text, logos and outline rings inside 112 mm.
    - Use black sparingly. Large black areas haven't held well on the labels.
-3. Save it as `output/crazy-taxi/crazy-taxi-dreamcast-disc.svg`. For a set, use `crazy-taxi-disc-1-dreamcast-disc.svg` and so on.
+3. Save it as `output/crazy-taxi/crazy-taxi-dreamcast-disc.svg`. For anything but Dreamcast, end the name in `-label.svg`, like `my-album-label.svg`. For a set, use `crazy-taxi-disc-1-dreamcast-disc.svg` or `my-album-disc-1-label.svg` and so on.
 4. Make its sheet:
 
    ```
    ./make-sheet.py crazy-taxi
    ```
 
-5. Add the game to the table at the top.
+5. Add the disc to the table at the top.
 
 If a ring has to sit closer to the edge than 112 mm, add `data-label-scale="0.965"` to the opening `<svg>` tag. The script then shrinks the art slightly so the ring isn't cut off.
 

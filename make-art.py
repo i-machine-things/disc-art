@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
-"""Have an AI agent make the disc art for a game.
+"""Have an AI agent make the art for a disc: a game, an album, a film, software or your own.
 
     ./make-art.py                                       open a window to start it from
     ./make-art.py "Crazy Taxi"
     ./make-art.py "Crazy Taxi" "Crazy Taxi 2"           one after the other
+    ./make-art.py "Tool - 10,000 Days" --type "Music CD"
+    ./make-art.py "Summer 2026" --type "My own disc" --scan ~/Pictures/beach.jpg
     ./make-art.py --model haiku --effort low "Crazy Taxi"     cheaper, rougher
     ./make-art.py "Crazy Taxi" --scan ~/Pictures/crazy-taxi.jpg      use this scan
 
-It uses Opus 5.5 on high effort unless you say otherwise.
+It uses Opus 5.5 on high effort unless you say otherwise. Without --type the agent works out what
+the disc is. A game is made for Dreamcast unless you say otherwise.
 
-The agent finds a scan, or uses the one you give it with --scan (a file or a link), cleans it up and makes the disc SVG in output/GAME/. You see
-each step as it happens. Press Ctrl+C to stop it. To print it, use make-sheet.py.
+The agent finds a scan, or uses the picture you give it with --scan (a file or a link), cleans it
+up and makes the disc SVG in output/NAME/. You see each step as it happens. Press Ctrl+C to stop it. To print it, use make-sheet.py.
 
 Its instructions are in .claude/agents/disc-artist.md. It runs without asking for approval,
 but it can only use the art tools, search the web, read this repo, and edit work/ and
@@ -36,7 +39,10 @@ TOOLS = "Bash,Read,Write,Edit,WebSearch,WebFetch"    # all the agent gets
 MODELS = {"Opus 5.5": "claude-opus-5-5", "Fable 5.2": "claude-fable-5-2", "Sonnet 5.5": "claude-sonnet-5-5",
           "Haiku 5.5": "claude-haiku-5-5"}
 EFFORTS = ["low", "medium", "high", "xhigh", "max"]
+TYPES = ["Dreamcast", "Music CD", "PlayStation", "PlayStation 2", "Saturn", "Sega CD", "PC CD-ROM", "DVD",
+         "Blu-ray", "My own disc"]     # suggestions, any other type works too
 MODEL, EFFORT = "claude-opus-5-5", "high"     # used unless you say otherwise
+SUFFIXES = ("-dreamcast-disc.svg", "-label.svg")     # what make-disc.py finish saves
 PICTURES = {".jpg", ".jpeg", ".png", ".webp", ".tif", ".tiff"}
 
 
@@ -73,7 +79,7 @@ GUARD = {"hooks": {"PreToolUse": [{"matcher": "Bash|Read|Write|Edit", "hooks": [
 
 
 def outputs():
-    return {p: p.stat().st_mtime_ns for p in OUTPUT.glob("*/*-dreamcast-disc.svg")}
+    return {p: p.stat().st_mtime_ns for p in OUTPUT.glob("*/*.svg") if p.name.endswith(SUFFIXES)}
 
 
 def made_by_this_job(before, job):
@@ -84,16 +90,17 @@ def made_by_this_job(before, job):
     for d in WORK.iterdir():
         if d.name in KEEP or not d.is_dir():
             continue
-        svg = OUTPUT / d.name.split("-disc-")[0] / f"{d.name}-dreamcast-disc.svg"
         with open(d / ".lock", "a") as held:
             fcntl.flock(held, fcntl.LOCK_SH)
-            try:
-                mark = (d / ".job").read_text()
-                saved = svg.stat().st_mtime_ns
-            except FileNotFoundError:     # not saved by this job, or not at all
-                continue
-        if mark == f"{job} {saved}" and before.get(svg) != saved:
-            found.append(svg)
+            for suffix in SUFFIXES:
+                svg = OUTPUT / d.name.split("-disc-")[0] / f"{d.name}{suffix}"
+                try:
+                    mark = (d / ".job").read_text()
+                    saved = svg.stat().st_mtime_ns
+                except FileNotFoundError:     # not saved by this job, or not at all
+                    continue
+                if mark == f"{job} {saved}" and before.get(svg) != saved:
+                    found.append(svg)
     return sorted(found)
 
 
@@ -164,25 +171,27 @@ def stream(p, log):
     return result
 
 
-def run(game, model, effort, scan=None):
+def run(title, model, effort, scan=None, kind=None):
     """Returns True if the agent finished and made new files."""
     # Read a scan file now: it may be in work/, which is about to be emptied.
     data = Path(scan).read_bytes() if scan and not scan.startswith(("http://", "https://")) else None
     clear_work()
     logs = WORK / "logs"
     logs.mkdir(exist_ok=True)
-    slug = re.sub(r"[^a-z0-9]+", "-", game.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-") or "disc"
     now = time.strftime("%Y-%m-%d-%H%M%S")
     log = logs / f"{now}-{slug}.jsonl"
 
     before, began = outputs(), time.time()
     job = f"{os.getpid()}-{time.time_ns()}"     # make-disc.py finish marks what it saves with this
-    print(f"\n=== {game} ({model}, {effort} effort) ===")
+    print(f"\n=== {title} ({kind + ', ' if kind else ''}{model}, {effort} effort) ===")
     if scan:
         print(f"  Scan: {scan if data is None else Path(scan).name}")
-    ask = f"Make the disc art for this game: {game}"
+    ask = f"Make the art for this disc: {title}"
+    if kind:
+        ask += f"\nType of disc: {kind}"
     if scan:
-        ask += f"\nUse this scan of the disc: {hand_over(scan, data)}"
+        ask += f"\nUse this picture: {hand_over(scan, data)}"
     cmd = ["claude", "-p", ask, "--agent", "disc-artist",
            "--model", model, "--effort", effort, "--permission-mode", "dontAsk", "--max-turns", "150",
            "--strict-mcp-config", "--setting-sources", "project", "--output-format", "stream-json", "--verbose",
@@ -206,7 +215,7 @@ def run(game, model, effort, scan=None):
 
     made = made_by_this_job(before, job)
     ok = bool(result) and not result.get("is_error") and bool(made)
-    print(f"\n--- {game}: {'done' if ok else 'NOT finished'} after {(time.time() - began) / 60:.0f} min ---")
+    print(f"\n--- {title}: {'done' if ok else 'NOT finished'} after {(time.time() - began) / 60:.0f} min ---")
     for f in made:
         print(f"  {f.relative_to(ROOT)}")
     if not ok:
@@ -217,16 +226,17 @@ def run(game, model, effort, scan=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("game", nargs="*", help="name of the game, in quotes")
+    ap.add_argument("title", nargs="*", help="name of the game, album or film, in quotes")
+    ap.add_argument("--type", help=f"what kind of disc: {', '.join(TYPES)}, or anything else")
     ap.add_argument("--model", default=MODEL, help=", ".join(MODELS.values()))
     ap.add_argument("--effort", default=EFFORT, choices=EFFORTS)
-    ap.add_argument("--scan", help="a scan of the disc to use, as a file or a link (one game only)")
+    ap.add_argument("--scan", help="a scan of the disc to use, or a square picture, as a file or a link (one disc only)")
     a = ap.parse_args()
-    if a.scan and len(a.game) != 1:
-        ap.error("--scan goes with one game")
+    if a.scan and len(a.title) != 1:
+        ap.error("--scan goes with one disc")
     scan = check_scan(a.scan) if a.scan else None
     OUTPUT.mkdir(exist_ok=True)
-    if not a.game:
+    if not a.title:
         sys.path.insert(0, str(ROOT / "tools"))
         try:
             import window
@@ -235,7 +245,7 @@ def main():
         sys.exit(window.run(tab=1))
     signal.signal(signal.SIGTERM, signal.default_int_handler)     # stop the agent too, like Ctrl+C
     with lock():
-        done = [run(g, a.model, a.effort, scan) for g in a.game]
+        done = [run(t, a.model, a.effort, scan, a.type) for t in a.title]
     sys.exit(0 if all(done) else 1)
 
 
