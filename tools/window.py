@@ -352,10 +352,14 @@ class ArtTab(QWidget):
         super().__init__()
         self.maker = script("make-art")
         self.line, self.began, self.shown = "", 0, None
-        self.game = QLineEdit(placeholderText="Name of the game")
+        self.game = QLineEdit(placeholderText="Name of the game, album or film")
         self.game.setClearButtonEnabled(True)
         self.game.textChanged.connect(self.update_buttons)
         self.game.returnPressed.connect(self.start)
+        self.kind = QComboBox(editable=True)     # empty: the agent works it out
+        self.kind.addItems(["", *self.maker.TYPES])
+        self.kind.lineEdit().setPlaceholderText("Work it out")
+        self.kind.setMinimumWidth(140)
         self.model, self.effort = QComboBox(), QComboBox()
         for name, model in self.maker.MODELS.items():
             self.model.addItem(name, model)
@@ -375,7 +379,7 @@ class ArtTab(QWidget):
 
         row, col = QHBoxLayout(), QVBoxLayout(self)
         row.addWidget(self.game, 1)
-        for text, box in (("Model:", self.model), ("Effort:", self.effort)):
+        for text, box in (("Type:", self.kind), ("Model:", self.model), ("Effort:", self.effort)):
             row.addWidget(QLabel(text))
             row.addWidget(box)
         row.addWidget(self.go)
@@ -410,7 +414,7 @@ class ArtTab(QWidget):
         busy = self.running()
         self.go.setEnabled(not busy and bool(self.game.text().strip()))
         self.stop.setEnabled(busy)
-        for box in (self.game, self.model, self.effort, self.scan):
+        for box in (self.game, self.kind, self.model, self.effort, self.scan):
             box.setEnabled(not busy)
 
     def start(self):
@@ -421,10 +425,11 @@ class ArtTab(QWidget):
         self.output, self.line, self.began, self.shown = b"", "", time.time(), None
         self.picture.pixmap = None
         self.picture.update()
-        scan = self.scan_given()
+        scan, kind = self.scan_given(), self.kind.currentText().strip()
         self.process.start(sys.executable, [str(ROOT / "make-art.py"), "--model", self.model.currentData(),
                                             "--effort", self.effort.currentText(),
-                                            *(["--scan", scan] if scan else []), "--", game])
+                                            *(["--scan", scan] if scan else []),
+                                            *([f"--type={kind}"] if kind else []), "--", game])
         self.timer.start()
         self.update_buttons()
         self.tick()
@@ -499,7 +504,7 @@ class ArtTab(QWidget):
 class Window(QTabWidget):
     def __init__(self, tab):
         super().__init__()
-        self.setWindowTitle("Dreamcast art")
+        self.setWindowTitle("Disc art")
         self.sheet, self.art = SheetTab(), ArtTab()
         self.addTab(self.sheet, "Label sheet")
         self.addTab(self.art, "New art")
@@ -519,8 +524,8 @@ class Window(QTabWidget):
 def run(tab=0):
     (ROOT / "output").mkdir(exist_ok=True)
     app = QApplication(sys.argv[:1])
-    app.setApplicationName("Dreamcast art")
-    app.setWindowIcon(QIcon(str(ROOT / "tools" / "logos" / "dreamcast-swirl.svg")))
+    app.setApplicationName("Disc art")
+    app.setWindowIcon(QIcon.fromTheme("media-optical", QIcon(str(ROOT / "tools" / "logos" / "compact-disc.svg"))))
     window = Window(tab)
     window.show()
     return app.exec()
