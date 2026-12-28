@@ -18,6 +18,8 @@ The disc art isn't in this repo. Make it with [`make-art.py`](#have-an-agent-mak
 | skies-of-arcadia | Dreamcast | Two-disc set. No black areas. |
 | mortal-kombat-gold | Dreamcast | `dragon` version: the red dragon on solid gold. No black. |
 | cool-boarders-burrrn | Dreamcast | Japanese disc: snow-capped title, redrawn in blues on near-white. No black. |
+| 10000-days | Music CD | Tool. The Alex Grey eye mandala, kept as a photo with black lifted to deep indigo, inside an indigo rim. |
+| steal-this-album | Music CD | System of a Down. The marker-written "blank CD-R" label: handwritten title, ruled lines and CD-36, in deep indigo on off-white. |
 
 Each disc's art is in `output/NAME/`: `NAME-dreamcast-disc.svg` for Dreamcast, `NAME-label.svg` for everything else. The scripts make `output/` if it isn't there. To print, always [make the sheet yourself](#make-a-label-sheet) with `make-sheet.py`.
 
@@ -78,7 +80,9 @@ Needs Firefox, `python3-numpy` and `python3-pil`. The window also needs `python3
 
 Run `./make-art.py`, or open the **New art** tab in the window. Type the name of the game, album or film and click **Make art**. For music, add the artist. You see the art next to the scan while the agent works on it. The finished disc shows up in the **Label sheet** tab.
 
-![The New art tab near the end of a Jet Grind Radio run: the scan next to the agent's art, with each step in the log below](docs/new-art.png)
+![The New art tab after a Steal This Album! run: the scan next to the agent's art, with each step in the log below](docs/new-art.png)
+
+*Steal This Album!*, a disc that was designed to look home-made in the first place.
 
 Under **Type**, pick what kind of disc it is or type your own, such as `Sega CD`. Leave it empty and the agent works it out. Games are made for Dreamcast unless you pick another system.
 
